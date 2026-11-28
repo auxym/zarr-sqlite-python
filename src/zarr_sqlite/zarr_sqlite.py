@@ -3,6 +3,7 @@ from collections.abc import Iterable, AsyncIterator, AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import sqlite3
+import stat
 import warnings
 from pathlib import Path
 import urllib.parse
@@ -10,8 +11,8 @@ import asyncio
 
 from .async_sqlite import Connection, connect
 
+from zarr import Group
 from zarr.core.buffer import BufferPrototype, Buffer
-
 from zarr.abc.store import (
     ByteRequest,
     OffsetByteRequest,
@@ -32,28 +33,57 @@ _SQLITESTORE_SPEC_VERSION = "1.0"  # spec version we adhere to
 _SQLITESTORE_APPLICATION_ID = 0x10B50760
 _CREATED_BY = f"zarr-sqlite-python v{__version__}"
 
+def open(path str|Path, mode=None) -> Group:
+    """
+    open a filename or Path for an SQLiteStore
 
-def is_zarr_sqlite(dbname: str) -> bool:
-    """test if database file is a valid zarr_sqlite.SQLStore
-    a valid file has tables 'zarr' and 'zarr_sqlitestore_metadata',
+    """
+    if isinstance(path, str):
+        path = Path(path)
+    if not is_zarr_sqlite(path):
+        raise ValueError(f"'{path}' is not Zarr SQLiteStore")
+    if mode is None:
+        write_access = path.p.stat().st_mode & (stat.S_IWUSR)
+        mode = 'a' if write_access else 'r'
+
+    return zarr.open(store=SQLiteStore(path), mode=mode)
+
+def is_zarr_sqlite(db: str|Path|sqlite3.Connection) -> bool:
+    """test if database file or open connection is a valid zarr_sqlite.SQLStore
+
+    a valid file has tables 'zarr' and 'zarr_sqlitestore_metadaata',
     and the 'zarr_sqlitestore_metadata' table has keys
     'sqlitestore_version' and 'created_by'
     """
-    try:
-        dbconn  = sqlite3.connect(dbname)
-    except Exception:
+
+    zarr_tables = ("zarr", "zarr_sqlitestore_metadata")
+    metadata_keys = ("sqlitestore_version", "created_by")
+
+    if isinstance(db, sqlite3.Connection):
+        dbconn = db
+    else:
+        try:
+            dbconn  = sqlite3.connect(db)
+        except sqlite3.DatabaseError:
+            dbconn = None
+
+    if dbconn is None or not isinstance(dbconn, sqlite3.Connection):
         return False
 
-    tables = []
     cursor = dbconn.cursor()
-    cursor.execute("select name from sqlite_master where type='table';")
-    tables = [row[0] for row in cursor.fetchall()]
-    valid = ('zarr' in tables and 'zarr_sqlitestore_metadata' in tables)
+    try:
+        cursor.execute("select name from sqlite_master where type='table';")
+    except sqlite3.DatabaseError:
+        dbconn.close()
+        return False
 
+    tables = [row[0] for row in cursor.fetchall()]
+    valid = all([tab in tables for tab in zarr_tables])
     if valid:
         cursor.execute("select k from zarr_sqlitestore_metadata;")
         mkeys = [row[0] for row in cursor.fetchall()]
-        valid = ('sqlitestore_version' in mkeys and 'created_by' in mkeys)
+        valid = all([mkey in mkeys for mkey in metadata_keys])
+    dbconn.close()
     return valid
 
 def _validate_key(key: str):
@@ -315,74 +345,27 @@ class SQLiteStore(Store):
         return row[0] == 0
 
     async def _validate_schema(self) -> None:
-        metadata_keys = (
-            "sqlitestore_version",
-            "compatible_flags",
-            "incompatible_flags",
-        )
-
+        metadata_keys = ("sqlitestore_version", "created_by")
         assert self._conn is not None
-        for required_table in ("zarr", "zarr_sqlitestore_metadata"):
-            rows = await self._conn.fetchall(
-                "PRAGMA table_info(" + required_table + ")"
-            )
-            if not rows:
-                raise ValueError(
-                    f"Invalid SQLiteStore file: missing required table '{required_table}'"
-                )
 
-        app_id_row = await self._conn.fetchone("PRAGMA application_id")
-        assert app_id_row is not None
-        app_id = app_id_row[0]
-
-        if app_id != _SQLITESTORE_APPLICATION_ID:
-            if self.read_only:
-                warnings.warn(
-                    f"Unexpected application_id for SQLiteStore: {app_id:#x} "
-                    f"(expected {_SQLITESTORE_APPLICATION_ID:#x}). "
-                    "This may not be a valid Zarr SQLiteStore file. Attempting to open it anyway.",
-                    stacklevel=2,
-                )
-            else:
-                # For writable files, we don't want to make modifications to a non-sqlitestore
-                # file that may have been opened by error, so refuse to open it.
-                raise ValueError(
-                    f"Invalid SQLiteStore file: "
-                    f"Unexpected application_id for SQLiteStore {app_id:#x} "
-                    f"(expected {_SQLITESTORE_APPLICATION_ID:#x})."
-                )
+        if not is_zarr_sqlite(self._conn):
+            raise ValueError(f"Invalid SQLiteStore")
 
         metadata_rows = await self._conn.fetchall(
-            "SELECT k, v FROM zarr_sqlitestore_metadata WHERE k IN (?, ?, ?)",
-            metadata_keys,
-        )
+            "SELECT k, v FROM zarr_sqlitestore_metadata")
 
         metadata: dict[str, str] = (
             {k: v for k, v in metadata_rows} if metadata_rows else {}
         )
-        for k in metadata_keys:
-            if k not in metadata:
-                raise ValueError(
-                    f"Invalid SQLiteStore file: missing required metadata entry '{k}'"
-                )
 
         version_str = metadata["sqlitestore_version"]
         try:
-            version = [int(n) for n in version_str.strip().split(".")]
+            version_words = version_str.strip().split(".')
+            assert len(version_words) > 2
+            assert int(version_words[0]) < 2
         except ValueError:
             raise ValueError(f"Invalid sqlitestore_version string: '{version_str}'")
-        if len(version) != 2:
-            raise ValueError(f"Invalid sqlitestore_version string: '{version_str}'")
-        if version[0] > 1:
-            raise ValueError(f"Unsupported sqlitestore_version: {version_str}")
 
-        incompat_flags = [
-            f.strip()
-            for f in metadata["incompatible_flags"].split(",")
-            if len(f.strip()) > 0
-        ]
-        if len(incompat_flags) > 0:
-            raise ValueError(f"SQLiteStore flag '{incompat_flags[0]}' is not supported")
 
     @override
     def close(self) -> None:
@@ -564,6 +547,13 @@ class SQLiteStore(Store):
         assert self._conn is not None
         async for row in self._conn.fetch_iter("SELECT k FROM zarr"):
             yield str(row[0])
+
+    def list_(self):
+        self._ensure_open()
+        out = []
+        for row in self._conn.fetch_iter("SELECT k FROM zarr"):
+            out.append(str(row[0]))
+        return out
 
     @override
     async def list_prefix(self, prefix: str) -> AsyncIterator[str]:
