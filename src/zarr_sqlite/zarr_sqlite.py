@@ -287,9 +287,12 @@ class SQLiteStore(Store):
             "CREATE TABLE IF NOT EXISTS zarr("
             "k TEXT PRIMARY KEY NOT NULL, v BLOB NOT NULL)"
         )
-        await self._conn.execute(
-            "PRAGMA application_id = " + str(int(_SQLITESTORE_APPLICATION_ID))
-        )
+        appid_row = await self._conn.fetchone("PRAGMA application_id")
+        if appid_row is None:
+            await self._conn.execute(
+                f"PRAGMA application_id = {int(_SQLITESTORE_APPLICATION_ID)}"
+            )
+
         await self._conn.executemany(
             "INSERT OR IGNORE INTO zarr_sqlitestore_metadata(k, v) VALUES (?, ?)",
             [
