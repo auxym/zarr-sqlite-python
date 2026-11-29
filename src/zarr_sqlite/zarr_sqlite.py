@@ -59,7 +59,6 @@ def is_zarr_sqlite(db: str|Path) -> bool:
 
     zarr_tables = ("zarr", "zarr_sqlitestore_metadata")
     metadata_keys = ("sqlitestore_version", "created_by")
-    print("IS ZARR SQLITE ", db, isinstance(db, sqlite3.Connection))
     if isinstance(db, sqlite3.Connection):
         dbconn = db
     else:
@@ -372,7 +371,6 @@ class SQLiteStore(Store):
         version_str = metadata["sqlitestore_version"]
         try:
             version_words = version_str.strip().split(".")
-            print("Versions: ", version_str, version_words)
             assert len(version_words) > 1
             assert int(version_words[0]) < 2
         except ValueError:
