@@ -8,6 +8,7 @@ import warnings
 from pathlib import Path
 import urllib.parse
 import asyncio
+import asyncio_atexit
 
 from .async_sqlite import Connection, connect
 
@@ -33,7 +34,7 @@ _SQLITESTORE_SPEC_VERSION = "1.0"  # spec version we adhere to
 _SQLITESTORE_APPLICATION_ID = 0x10B50760
 _CREATED_BY = f"zarr-sqlite-python v{__version__}"
 
-def open(path str|Path, mode=None) -> Group:
+def open(path: str|Path, mode=None) -> Group:
     """
     open a filename or Path for an SQLiteStore
 
@@ -48,7 +49,7 @@ def open(path str|Path, mode=None) -> Group:
 
     return zarr.open(store=SQLiteStore(path), mode=mode)
 
-def is_zarr_sqlite(db: str|Path|sqlite3.Connection) -> bool:
+def is_zarr_sqlite(db: str|Path) -> bool:
     """test if database file or open connection is a valid zarr_sqlite.SQLStore
 
     a valid file has tables 'zarr' and 'zarr_sqlitestore_metadaata',
@@ -58,7 +59,7 @@ def is_zarr_sqlite(db: str|Path|sqlite3.Connection) -> bool:
 
     zarr_tables = ("zarr", "zarr_sqlitestore_metadata")
     metadata_keys = ("sqlitestore_version", "created_by")
-
+    print("IS ZARR SQLITE ", db, isinstance(db, sqlite3.Connection))
     if isinstance(db, sqlite3.Connection):
         dbconn = db
     else:
@@ -67,7 +68,7 @@ def is_zarr_sqlite(db: str|Path|sqlite3.Connection) -> bool:
         except sqlite3.DatabaseError:
             dbconn = None
 
-    if dbconn is None or not isinstance(dbconn, sqlite3.Connection):
+    if dbconn is None or not isinstance(dbconn, (Connection, sqlite3.Connection)):
         return False
 
     cursor = dbconn.cursor()
@@ -269,6 +270,13 @@ class SQLiteStore(Store):
             raise
 
         self._is_open = True
+        asyncio_atexit.register(self.at_exit)
+
+    async def at_exit(self, *args, **kws):
+        try:
+            await self._conn.close()
+        except:
+            print("could not close connection")
 
     @override
     def with_read_only(self, read_only: bool = False) -> Self:
@@ -351,7 +359,7 @@ class SQLiteStore(Store):
         metadata_keys = ("sqlitestore_version", "created_by")
         assert self._conn is not None
 
-        if not is_zarr_sqlite(self._conn):
+        if not is_zarr_sqlite(self._database):
             raise ValueError(f"Invalid SQLiteStore")
 
         metadata_rows = await self._conn.fetchall(
@@ -363,8 +371,9 @@ class SQLiteStore(Store):
 
         version_str = metadata["sqlitestore_version"]
         try:
-            version_words = version_str.strip().split(".')
-            assert len(version_words) > 2
+            version_words = version_str.strip().split(".")
+            print("Versions: ", version_str, version_words)
+            assert len(version_words) > 1
             assert int(version_words[0]) < 2
         except ValueError:
             raise ValueError(f"Invalid sqlitestore_version string: '{version_str}'")
