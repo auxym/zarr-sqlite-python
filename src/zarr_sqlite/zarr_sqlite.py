@@ -258,17 +258,15 @@ class SQLiteStore(Store):
         elif self._journal_mode.upper() not in {"DELETE", "WAL"}:
             raise ValueError(f"Invalid journal_mode: {self._journal_mode}")
 
-        # PRAGMA journal_mode cannot be changed within a transaction.
-        # Temporarily set autocommit=True to execute it outside a
-        # transaction, then restore the previous value.
-        await self._conn.set_autocommit(True)
-        try:
-            await self._conn.execute("PRAGMA journal_mode=" + self._journal_mode)
-        finally:
-            await self._conn.set_autocommit(False)
-            # Commit is required, otherwise the next rollback() will undo
-            # journal mode.
-            await self._conn.commit()
+        async with self._transaction_lock:
+            # PRAGMA journal_mode cannot be changed within a transaction.
+            # Temporarily set autocommit=True to execute it outside a
+            # transaction, then restore the previous value.
+            await self._conn.set_autocommit(True)
+            try:
+                await self._conn.execute("PRAGMA journal_mode=" + self._journal_mode)
+            finally:
+                await self._conn.set_autocommit(False)
 
     async def _update_timestamp(self) -> None:
         assert self._conn is not None
