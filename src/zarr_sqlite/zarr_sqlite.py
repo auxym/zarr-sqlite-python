@@ -180,6 +180,10 @@ class SQLiteStore(Store):
         assert self._conn is not None
         async with self._transaction_lock:
             try:
+                # Call rollback() to ensure we begin a fresh transaction.
+                # In particular, this is helpful for "read" queries (SELECT) to
+                # ensure that they will get fresh data.
+                await self._conn.rollback()
                 yield
                 await self._conn.commit()
             except BaseException:
@@ -277,15 +281,16 @@ class SQLiteStore(Store):
 
     async def _db_is_empty(self) -> bool:
         assert self._conn is not None
-        row = await self._conn.fetchone(
-            """
-            SELECT EXISTS (
-                SELECT 1 FROM sqlite_schema
-                WHERE type IN ('table', 'view', 'index', 'trigger')
-                AND name NOT LIKE 'sqlite_%'
+        async with self._transaction():
+            row = await self._conn.fetchone(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM sqlite_schema
+                    WHERE type IN ('table', 'view', 'index', 'trigger')
+                    AND name NOT LIKE 'sqlite_%'
+                )
+                """
             )
-            """
-        )
         assert row is not None
         return row[0] == 0
 
@@ -297,19 +302,27 @@ class SQLiteStore(Store):
         )
 
         assert self._conn is not None
-        for required_table in ("zarr", "zarr_sqlitestore_metadata"):
-            rows = await self._conn.fetchall(
-                "PRAGMA table_info(" + required_table + ")"
-            )
-            if not rows:
-                raise ValueError(
-                    f"Invalid SQLiteStore file: missing required table '{required_table}'"
+        async with self._transaction():
+            # Check for presence of required tables
+            for required_table in ("zarr", "zarr_sqlitestore_metadata"):
+                rows = await self._conn.fetchall(
+                    "PRAGMA table_info(" + required_table + ")"
                 )
+                if not rows:
+                    raise ValueError(
+                        f"Invalid SQLiteStore file: missing required table '{required_table}'"
+                    )
 
-        app_id_row = await self._conn.fetchone("PRAGMA application_id")
+            app_id_row = await self._conn.fetchone("PRAGMA application_id")
+
+            metadata_rows = await self._conn.fetchall(
+                "SELECT k, v FROM zarr_sqlitestore_metadata WHERE k IN (?, ?, ?)",
+                metadata_keys,
+            )
+
+        # Check application ID value
         assert app_id_row is not None
         app_id = app_id_row[0]
-
         if app_id != _SQLITESTORE_APPLICATION_ID:
             if self.read_only:
                 warnings.warn(
@@ -327,11 +340,7 @@ class SQLiteStore(Store):
                     f"(expected {_SQLITESTORE_APPLICATION_ID:#x})."
                 )
 
-        metadata_rows = await self._conn.fetchall(
-            "SELECT k, v FROM zarr_sqlitestore_metadata WHERE k IN (?, ?, ?)",
-            metadata_keys,
-        )
-
+        # Check validity of metadata
         metadata: dict[str, str] = (
             {k: v for k, v in metadata_rows} if metadata_rows else {}
         )
@@ -409,7 +418,8 @@ class SQLiteStore(Store):
             params = self._get_text_boundaries(prefix)
             sql = "SELECT EXISTS(SELECT 1 FROM zarr WHERE k > ? AND k < ? LIMIT 1)"
 
-        row = await self._conn.fetchone(sql, params)
+        async with self._transaction():
+            row = await self._conn.fetchone(sql, params)
         return row is not None and row[0] == 0
 
     @override
@@ -445,7 +455,9 @@ class SQLiteStore(Store):
         await self._ensure_open()
         assert self._conn is not None
 
-        row = await self._conn.fetchone("SELECT v FROM zarr WHERE k = ?", (key,))
+        async with self._transaction():
+            row = await self._conn.fetchone("SELECT v FROM zarr WHERE k = ?", (key,))
+        # print(f"Get '{key}'")
 
         if row is None:
             return None
@@ -486,7 +498,8 @@ class SQLiteStore(Store):
         _validate_key(key)
         await self._ensure_open()
         assert self._conn is not None
-        row = await self._conn.fetchone("SELECT v FROM zarr WHERE k = ?", (key,))
+        async with self._transaction():
+            row = await self._conn.fetchone("SELECT v FROM zarr WHERE k = ?", (key,))
         return row is not None
 
     @override
@@ -537,8 +550,9 @@ class SQLiteStore(Store):
     async def list(self) -> AsyncIterator[str]:
         await self._ensure_open()
         assert self._conn is not None
-        async for row in self._conn.fetch_iter("SELECT k FROM zarr"):
-            yield str(row[0])
+        async with self._transaction():
+            async for row in self._conn.fetch_iter("SELECT k FROM zarr"):
+                yield str(row[0])
 
     @override
     async def list_prefix(self, prefix: str) -> AsyncIterator[str]:
@@ -550,8 +564,9 @@ class SQLiteStore(Store):
         else:
             params = self._get_text_boundaries(prefix)
             sql = "SELECT k FROM zarr WHERE k > ? AND k < ?"
-        async for row in self._conn.fetch_iter(sql, params):
-            yield str(row[0])
+        async with self._transaction():
+            async for row in self._conn.fetch_iter(sql, params):
+                yield str(row[0])
 
     @override
     async def list_dir(self, prefix: str) -> AsyncIterator[str]:
@@ -577,23 +592,25 @@ class SQLiteStore(Store):
         self._check_writable()
         await self._ensure_open()
 
+        params: Sequence[str] = ()
+        if prefix == "":
+            sql = "DELETE FROM zarr"
+        else:
+            params = self._get_text_boundaries(prefix)
+            sql = "DELETE FROM zarr WHERE k > ? AND k < ?"
+
         async with self._transaction():
             assert self._conn is not None
             # Check if key exists
             row = await self._conn.fetchone(
                 "SELECT v FROM zarr WHERE k = ?", (prefix.rstrip("/"),)
             )
+
             if row is not None:
                 raise ValueError(
                     f"Cannot delete directory {prefix} as it is a key in the store."
                 )
 
-            params: Sequence[str] = ()
-            if prefix == "":
-                sql = "DELETE FROM zarr"
-            else:
-                params = self._get_text_boundaries(prefix)
-                sql = "DELETE FROM zarr WHERE k > ? AND k < ?"
             await self._conn.execute(sql, params)
 
     @override
@@ -601,9 +618,10 @@ class SQLiteStore(Store):
         _validate_key(key)
         await self._ensure_open()
         assert self._conn is not None
-        row = await self._conn.fetchone(
-            "SELECT LENGTH(v) FROM zarr WHERE k = ?", (key,)
-        )
+        async with self._transaction():
+            row = await self._conn.fetchone(
+                "SELECT LENGTH(v) FROM zarr WHERE k = ?", (key,)
+            )
         if row is None:
             raise FileNotFoundError(key)
         return int(row[0])
@@ -618,7 +636,8 @@ class SQLiteStore(Store):
         else:
             params = self._get_text_boundaries(prefix)
             sql = "SELECT SUM(LENGTH(v)) FROM zarr WHERE k > ? AND k < ?"
-        size_row = await self._conn.fetchone(sql, params)
+        async with self._transaction():
+            size_row = await self._conn.fetchone(sql, params)
         if size_row is None or size_row[0] is None:
             return 0
         return int(size_row[0])
