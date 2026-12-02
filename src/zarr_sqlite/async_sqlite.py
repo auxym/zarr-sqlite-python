@@ -128,9 +128,7 @@ class Connection:
         # sqlite3 connection be finalized by its own __del__.
         self.stop()
 
-    def stop(
-        self, join=False, join_timeout: float | None = None
-    ) -> Optional[asyncio.Future]:
+    def stop(self, join=False, join_timeout: float | None = None) -> Optional[asyncio.Future]:
         """Stop the background thread. Prefer `async with` or `await close()`"""
         self._running = False
 
