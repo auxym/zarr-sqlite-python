@@ -7,7 +7,30 @@ import pytest
 from zarr.core.buffer import default_buffer_prototype
 from zarr.abc.store import OffsetByteRequest, RangeByteRequest, SuffixByteRequest
 
+from zarr_sqlite import SQLiteStore
 from test.helpers import make_buffer, collect
+
+
+@pytest.mark.asyncio
+async def test_reader_sees_writer_update_after_rollback(tmp_path):
+    """Reader sees writes committed by another connection.
+
+    Regression test for the rollback() at the start of _transaction(), which
+    ensures read operations observe the latest committed data.
+    """
+    db = tmp_path / "store.zarrdb"
+    writer = SQLiteStore(db)
+    reader = SQLiteStore(db)
+    proto = default_buffer_prototype()
+    try:
+        await writer.set("k", make_buffer(b"v1"))
+        assert (await reader.get("k", proto)).to_bytes() == b"v1"
+
+        await writer.set("k", make_buffer(b"v2"))
+        assert (await reader.get("k", proto)).to_bytes() == b"v2"
+    finally:
+        reader.close()
+        writer.close()
 
 
 # ---------------------------------------------------------------------------
