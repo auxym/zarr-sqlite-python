@@ -188,10 +188,14 @@ class Connection:
     async def commit(self) -> None:
         """Commit the current transaction."""
         await self._execute(self._conn.commit)
+        print("Commit")
+        await self.show_journal()
 
     async def rollback(self) -> None:
         """Roll back the current transaction."""
         await self._execute(self._conn.rollback)
+        print("Rollback")
+        await self.show_journal()
 
     async def close(self) -> None:
         """Complete queued queries/cursors and close the connection."""
@@ -215,6 +219,8 @@ class Connection:
         if parameters is None:
             parameters = []
         await self._execute(self._conn.execute, sql, parameters)
+        print(f"Executed: {sql}")
+        await self.show_journal()
 
     async def set_autocommit(self, value: bool) -> None:
         """Set the autocommit mode of the underlying sqlite3 connection.
@@ -225,10 +231,18 @@ class Connection:
         as ``PRAGMA journal_mode``.
         """
         await self._execute(setattr, self._conn, "autocommit", value)
+        print(f"set autocommit={value}")
+        await self.show_journal()
+
+    async def show_journal(self):
+        jm = await self.fetchone("pragma journal_mode;")
+        print(f"-- Journal mode: {jm}")
 
     async def executemany(self, sql: str, parameters: Iterable[Any]) -> None:
         """Execute a SQL statement many times."""
         await self._execute(self._conn.executemany, sql, parameters)
+        print(f"Executed: {sql}")
+        await self.show_journal()
 
     async def fetchall(
         self, sql: str, parameters: Iterable[Any] | None = None
