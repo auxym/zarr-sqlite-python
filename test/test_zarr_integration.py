@@ -191,12 +191,18 @@ async def test_reader_sees_writer_array_update(tmp_path):
 
 def test_store_close_cleans_up_wal_files(tempstore):
     """Closing the store should checkpoint the WAL and remove sidecar files."""
-    store = SQLiteStore(tempstore.database, journal_mode="WAL")
-    z = zarr.create_array(store=store, shape=(100, 100), chunks=(10, 10), dtype="f4")
+    store = SQLiteStore(tempstore.database)
+    z = zarr.create_array(
+        store=store, shape=(100, 100), chunks=(10, 10), dtype="f4"
+    )
     data = random_array((100, 100), dtype=np.float32)
     z[:, :] = data
     read_back = z[:]
     assert np.array_equal(read_back, data)
+
+    # WAL and SHM files should exist while the store is open and has data
+    assert os.path.exists(tempstore.database + "-wal")
+    assert os.path.exists(tempstore.database + "-shm")
 
     # Close the store - this should checkpoint the WAL
     store.close()

@@ -264,6 +264,9 @@ class SQLiteStore(Store):
             await self._conn.execute("PRAGMA journal_mode=" + self._journal_mode)
         finally:
             await self._conn.set_autocommit(False)
+            # Commit is required, otherwise the next rollback() will undo
+            # journal mode.
+            await self._conn.commit()
 
     async def _update_timestamp(self) -> None:
         assert self._conn is not None
