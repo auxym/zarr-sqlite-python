@@ -85,7 +85,7 @@ a stable basis for interoperability between implementations.
 The `SQLiteStore` class implements the [zarr-python `Store` interface](https://zarr.readthedocs.io/en/stable/api/zarr/storage.html#zarr.abc.store.Store).
 """
 
-from .zarr_sqlite import SQLiteStore
 from ._version import __version__
+from .zarr_sqlite import SQLiteStore
 
-__all__ = ["__version__", "SQLiteStore"]
+__all__ = ["SQLiteStore", "__version__"]
