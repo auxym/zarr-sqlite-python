@@ -36,15 +36,15 @@ dedicated thread and results are returned as raw ``sqlite3`` objects.
 import asyncio
 import logging
 import sqlite3
-from collections.abc import AsyncIterator, Generator, Iterable
+from collections.abc import AsyncIterator, Callable, Generator, Iterable
 from functools import partial
 from pathlib import Path
 from queue import SimpleQueue
 from threading import Thread
-from typing import Any, Callable, Optional
+from typing import Any
 from warnings import warn
 
-__all__ = ["connect", "Connection"]
+__all__ = ["Connection", "connect"]
 
 LOG = logging.getLogger("zarr_sqlite")
 
@@ -54,7 +54,7 @@ class _Stop:
 
 
 _STOP_RUNNING_SENTINEL = _Stop()
-_TxQueue = SimpleQueue[tuple[Optional[asyncio.Future], Callable[[], Any]]]
+_TxQueue = SimpleQueue[tuple[asyncio.Future | None, Callable[[], Any]]]
 
 
 def set_result(fut: asyncio.Future, result: Any) -> None:
@@ -105,7 +105,7 @@ class Connection:
         connector: Callable[[], sqlite3.Connection],
     ) -> None:
         self._running = True
-        self._connection: Optional[sqlite3.Connection] = None
+        self._connection: sqlite3.Connection | None = None
         self._connector = connector
         self._tx: _TxQueue = SimpleQueue()
         self._thread = Thread(target=_connection_worker_thread, args=(self._tx,))
@@ -128,7 +128,9 @@ class Connection:
         # sqlite3 connection be finalized by its own __del__.
         self.stop()
 
-    def stop(self, join=False, join_timeout: float | None = None) -> Optional[asyncio.Future]:
+    def stop(
+        self, join=False, join_timeout: float | None = None
+    ) -> asyncio.Future | None:
         """Stop the background thread. Prefer `async with` or `await close()`"""
         self._running = False
 
@@ -140,7 +142,7 @@ class Connection:
 
         try:
             future = asyncio.get_running_loop().create_future()
-        except Exception:
+        except RuntimeError:
             future = None
 
         self._tx.put_nowait((future, close_and_stop))

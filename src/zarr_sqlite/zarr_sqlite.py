@@ -1,16 +1,12 @@
-from typing import override, Self, Sequence
-from collections.abc import Iterable, AsyncIterator, AsyncGenerator
-from contextlib import asynccontextmanager
-from datetime import datetime, timezone
-import sqlite3
-import warnings
-from pathlib import Path
-import urllib.parse
 import asyncio
-
-from .async_sqlite import Connection, connect
-
-from zarr.core.buffer import BufferPrototype, Buffer
+import sqlite3
+import urllib.parse
+import warnings
+from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Sequence
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Self, override
 
 from zarr.abc.store import (
     ByteRequest,
@@ -19,9 +15,11 @@ from zarr.abc.store import (
     Store,
     SuffixByteRequest,
 )
+from zarr.core.buffer import Buffer, BufferPrototype
 
-from ._version import __version__
 from ._db_utils import is_database_uri, is_in_memory_database
+from ._version import __version__
+from .async_sqlite import Connection, connect
 
 if sqlite3.sqlite_version_info < (3, 17, 7):
     raise ValueError(
@@ -266,7 +264,7 @@ class SQLiteStore(Store):
     async def _update_timestamp(self) -> None:
         assert self._conn is not None
 
-        now = datetime.now(timezone.utc).isoformat().upper()
+        now = datetime.now(UTC).isoformat().upper()
         if now.endswith("+00:00"):
             now = now.removesuffix("+00:00") + "Z"
         assert now.endswith("Z")
@@ -559,7 +557,7 @@ class SQLiteStore(Store):
     async def list_dir(self, prefix: str) -> AsyncIterator[str]:
         # Even though prefix will be normalized in list_prefix(), this is
         # required for the removeprefix(prefix) call used below.
-        if prefix != "" and not prefix[-1] == "/":
+        if prefix != "" and prefix[-1] != "/":
             prefix += "/"
 
         # _ensure_open is called in list_prefix()

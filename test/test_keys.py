@@ -2,10 +2,8 @@
 
 import pytest
 
+from test.helpers import collect, get_as_bytes, make_buffer
 from zarr_sqlite.zarr_sqlite import _validate_key
-
-from test.helpers import make_buffer, get_as_bytes, collect
-
 
 # ---------------------------------------------------------------------------
 # Key validation tests

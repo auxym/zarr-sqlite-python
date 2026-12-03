@@ -7,14 +7,12 @@ from contextlib import closing
 
 import pytest
 
+from test.helpers import get_as_bytes, make_buffer
 from zarr_sqlite import SQLiteStore
 from zarr_sqlite.zarr_sqlite import (
-    _SQLITESTORE_SPEC_VERSION,
     _SQLITESTORE_APPLICATION_ID,
+    _SQLITESTORE_SPEC_VERSION,
 )
-
-from test.helpers import make_buffer, get_as_bytes
-
 
 # ---------------------------------------------------------------------------
 # Schema creation tests
@@ -77,7 +75,9 @@ async def test_metadata_created_by(tempstore):
     """created_by contains the package name."""
     await tempstore.set("key", make_buffer(b"data"))
     with closing(sqlite3.connect(tempstore.database)) as con:
-        cur = con.execute("SELECT v FROM zarr_sqlitestore_metadata WHERE k = 'created_by'")
+        cur = con.execute(
+            "SELECT v FROM zarr_sqlitestore_metadata WHERE k = 'created_by'"
+        )
         created_by = cur.fetchone()[0]
         cur.close()
     assert created_by.startswith("zarr-sqlite-python")
@@ -89,7 +89,9 @@ async def test_metadata_modified_at(tempstore):
 
     await tempstore.set("key", make_buffer(b"data"))
     with closing(sqlite3.connect(tempstore.database)) as con:
-        cur = con.execute("SELECT v FROM zarr_sqlitestore_metadata WHERE k = 'modified_at'")
+        cur = con.execute(
+            "SELECT v FROM zarr_sqlitestore_metadata WHERE k = 'modified_at'"
+        )
         modified_at = cur.fetchone()[0]
         cur.close()
 
@@ -99,10 +101,11 @@ async def test_metadata_modified_at(tempstore):
     assert TIMESTAMP_PATTERN.match(modified_at) is not None
 
     modified_at_parsed = datetime.datetime.fromisoformat(modified_at)
-    assert modified_at_parsed.tzinfo == datetime.timezone.utc
+    assert modified_at_parsed.tzinfo == datetime.UTC
 
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     assert now - datetime.timedelta(minutes=5) <= modified_at_parsed <= now
+
 
 # ---------------------------------------------------------------------------
 # Schema validation tests
@@ -146,7 +149,9 @@ async def test_validate_missing_metadata_record(tempstore):
     tempstore.close()
 
     with closing(sqlite3.connect(tempstore.database, autocommit=True)) as con:
-        con.execute("DELETE FROM zarr_sqlitestore_metadata WHERE k = 'sqlitestore_version'")
+        con.execute(
+            "DELETE FROM zarr_sqlitestore_metadata WHERE k = 'sqlitestore_version'"
+        )
 
     store = SQLiteStore(tempstore.database, read_only=True)
     with pytest.raises(
@@ -233,9 +238,7 @@ async def test_validate_wrong_application_id_writable(tempstore):
 
 
 @pytest.mark.asyncio
-async def test_validate_wrong_application_id_read_only(
-    tempstore
-):
+async def test_validate_wrong_application_id_read_only(tempstore):
     """Opening a read-only store with a wrong application_id should warn."""
     await tempstore.set("key", make_buffer(b"data"))
     tempstore.close()

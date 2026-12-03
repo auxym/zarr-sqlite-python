@@ -5,10 +5,10 @@ of SPEC.md, verifying that they produce the expected results against a
 real SQLite database.
 """
 
-from datetime import datetime, timezone, timedelta
 import re
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime, timedelta
 from tempfile import NamedTemporaryFile
 
 import pytest
@@ -254,11 +254,11 @@ def test_spec_modified_at_update(fresh_db):
 
     # Make sure we did overwrite the timestamp and that its parseable
     assert datetime.fromisoformat(t2) > datetime.fromisoformat(t1)
-    assert datetime.fromisoformat(t2).tzinfo == timezone.utc
+    assert datetime.fromisoformat(t2).tzinfo == UTC
 
     assert (
         timedelta(seconds=0)
-        < datetime.now(tz=timezone.utc) - datetime.fromisoformat(t2)
+        < datetime.now(tz=UTC) - datetime.fromisoformat(t2)
         < timedelta(seconds=1)
     )
 
@@ -357,6 +357,7 @@ def test_spec_erase_values_multiple(store_db):
     con.execute("DELETE FROM zarr WHERE k IN (:k1, :k2)", {"k1": "a", "k2": "c"})
     rows = sorted(r[0] for r in con.execute("SELECT k FROM zarr").fetchall())
     assert rows == ["b", "d"]
+
 
 # ---------------------------------------------------------------------------
 # erase_prefix
@@ -585,8 +586,7 @@ def test_spec_timestamp_elapsed_seconds(store_db):
     assert row[0] is not None
     assert row[0] > 0
     expected = (
-        datetime.now(tz=timezone.utc)
-        - datetime(1999, 12, 31, 23, 59, 59, 999000, tzinfo=timezone.utc)
+        datetime.now(tz=UTC) - datetime(1999, 12, 31, 23, 59, 59, 999000, tzinfo=UTC)
     ).total_seconds()
     assert abs(row[0] - expected) < 5
 
@@ -606,7 +606,6 @@ def test_spec_timestamp_elapsed_days(store_db):
     assert row[0] is not None
     assert row[0] > 0
     expected = (
-        datetime.now(tz=timezone.utc)
-        - datetime(1999, 12, 31, 23, 59, 59, 999000, tzinfo=timezone.utc)
+        datetime.now(tz=UTC) - datetime(1999, 12, 31, 23, 59, 59, 999000, tzinfo=UTC)
     ).total_seconds() / 86400
     assert abs(row[0] - expected) < 0.01

@@ -4,11 +4,10 @@ import sqlite3
 from contextlib import closing
 
 import pytest
-from zarr.core.buffer import default_buffer_prototype
 from zarr.abc.store import OffsetByteRequest, RangeByteRequest, SuffixByteRequest
+from zarr.core.buffer import default_buffer_prototype
 
-from test.helpers import make_buffer, collect
-
+from test.helpers import collect, make_buffer
 
 # ---------------------------------------------------------------------------
 # Core get/set tests

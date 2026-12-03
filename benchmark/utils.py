@@ -1,6 +1,7 @@
-import numpy as np
-from pathlib import Path
 import os
+from pathlib import Path
+
+import numpy as np
 
 
 def _gaussian_kernel1d(sigma: float, truncate: float = 3.0) -> np.ndarray:
@@ -76,11 +77,11 @@ def generate_dataset(
 
 if __name__ == "__main__":
     import zarr
+    import zarr.codecs
+
     from zarr_sqlite import SQLiteStore
 
-    dset = generate_dataset(
-        shape=(6000, 6000)
-    )
+    dset = generate_dataset(shape=(6000, 6000))
 
     compressors = zarr.codecs.BloscCodec(
         cname="zstd", clevel=3, shuffle=zarr.codecs.BloscShuffle.bitshuffle
@@ -96,7 +97,7 @@ if __name__ == "__main__":
         )
         print(arr.info_complete())
 
-    print("")
+    print()
     compressed_path = Path("benchmark_dataset_compressed.zarrdb")
     if compressed_path.exists():
         os.remove(compressed_path)
