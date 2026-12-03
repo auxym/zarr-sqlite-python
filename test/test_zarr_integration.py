@@ -166,6 +166,30 @@ def test_store_array_creates_file_and_persists(tmp_path):
     read_root.store.close()
 
 
+@pytest.mark.asyncio
+async def test_reader_sees_writer_array_update(tmp_path):
+    """Reader sees array updates committed by another store.
+
+    Regression test for the rollback() at the start of _transaction(), which
+    ensures read operations observe the latest committed data.
+    """
+    db = tmp_path / "store.zarrdb"
+    writer = SQLiteStore(db)
+    reader = SQLiteStore(db)
+    try:
+        z = zarr.create_array(store=writer, shape=(10,), chunks=(10,), dtype="i4")
+        z[:] = np.arange(10, dtype=np.int32)
+
+        r = zarr.open_array(store=reader, mode="r")
+        assert np.array_equal(r[:], np.arange(10, dtype=np.int32))
+
+        z[:] = np.arange(10, 20, dtype=np.int32)
+        assert np.array_equal(r[:], np.arange(10, 20, dtype=np.int32))
+    finally:
+        reader.close()
+        writer.close()
+
+
 def test_store_close_cleans_up_wal_files(tempstore):
     """Closing the store should checkpoint the WAL and remove sidecar files."""
     store = SQLiteStore(tempstore.database)

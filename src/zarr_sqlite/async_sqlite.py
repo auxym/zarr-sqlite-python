@@ -212,11 +212,19 @@ class Connection:
             if future:
                 await future
 
+    def _execute_and_close(self, sql, params) -> None:
+        cur = self._conn.execute(sql, params)
+
+        # We need to close in cursor on the same thread that owns the
+        # connection.  Otherwise I've had weird issues like journal_mode being
+        # reverted to previous setting after an attempt to change it.
+        cur.close()
+
     async def execute(self, sql: str, parameters: Iterable[Any] | None = None) -> None:
         """Execute a SQL statement."""
         if parameters is None:
             parameters = []
-        await self._execute(self._conn.execute, sql, parameters)
+        await self._execute(self._execute_and_close, sql, parameters)
 
     async def set_autocommit(self, value: bool) -> None:
         """Set the autocommit mode of the underlying sqlite3 connection.
@@ -232,6 +240,13 @@ class Connection:
         """Execute a SQL statement many times."""
         await self._execute(self._conn.executemany, sql, parameters)
 
+    def _fetchall(self, sql, params):
+        cursor = self._conn.execute(sql, params)
+        try:
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+
     async def fetchall(
         self, sql: str, parameters: Iterable[Any] | None = None
     ) -> list[tuple[Any, ...]]:
@@ -243,11 +258,14 @@ class Connection:
         if parameters is None:
             parameters = []
 
-        def _fetchall():
-            cursor = self._conn.execute(sql, parameters)
-            return cursor.fetchall()
+        return await self._execute(self._fetchall, sql, parameters)
 
-        return await self._execute(_fetchall)
+    def _fetchone(self, sql, params):
+        cursor = self._conn.execute(sql, params)
+        try:
+            return cursor.fetchone()
+        finally:
+            cursor.close()
 
     async def fetchone(
         self, sql: str, parameters: Iterable[Any] | None = None
@@ -261,11 +279,7 @@ class Connection:
         if parameters is None:
             parameters = []
 
-        def _fetchone():
-            cursor = self._conn.execute(sql, parameters)
-            return cursor.fetchone()
-
-        return await self._execute(_fetchone)
+        return await self._execute(self._fetchone, sql, parameters)
 
     async def fetch_iter(
         self, sql: str, parameters: Iterable[Any] | None = None

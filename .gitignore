@@ -25,3 +25,5 @@ site/
 *.zarrdb
 *.sqlite
 .benchmarks
+
+tmp/
