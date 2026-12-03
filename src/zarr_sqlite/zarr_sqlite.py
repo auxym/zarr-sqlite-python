@@ -1,5 +1,6 @@
 import asyncio
 import sqlite3
+import stat
 import urllib.parse
 import warnings
 from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Sequence
@@ -8,6 +9,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Self, override
 
+import asyncio_atexit
+import zarr
 from zarr.abc.store import (
     ByteRequest,
     OffsetByteRequest,
@@ -29,6 +32,61 @@ if sqlite3.sqlite_version_info < (3, 17, 7):
 _SQLITESTORE_SPEC_VERSION = "1.0"  # spec version we adhere to
 _SQLITESTORE_APPLICATION_ID = 0x10B50760
 _CREATED_BY = f"zarr-sqlite-python v{__version__}"
+
+def open(path: str|Path, mode=None) -> zarr.Group:
+    """
+    open a filename or Path for an SQLiteStore
+
+    """
+    if isinstance(path, str):
+        path = Path(path)
+    if not is_zarr_sqlite(path):
+        raise ValueError(f"'{path}' is not Zarr SQLiteStore")
+    if mode is None:
+        write_access = path.p.stat().st_mode & (stat.S_IWUSR)
+        mode = 'a' if write_access else 'r'
+
+    return zarr.open(store=SQLiteStore(path), mode=mode)
+
+def is_zarr_sqlite(db: str|Path) -> bool:
+    """test if database file or open connection is a valid zarr_sqlite.SQLStore
+
+    a valid file has tables 'zarr' and 'zarr_sqlitestore_metadata',
+    and the 'zarr_sqlitestore_metadata' table has keys
+    'sqlitestore_version' and 'created_by'
+    """
+
+    zarr_tables = ("zarr", "zarr_sqlitestore_metadata")
+    metadata_keys = ("sqlitestore_version",
+                     "compatible_flags",
+                     "incompatible_flags")
+
+    if isinstance(db, sqlite3.Connection):
+        dbconn = db
+    else:
+        try:
+            dbconn  = sqlite3.connect(db)
+        except sqlite3.DatabaseError:
+            dbconn = None
+
+    if dbconn is None or not isinstance(dbconn, (Connection, sqlite3.Connection)):
+        return False
+
+    cursor = dbconn.cursor()
+    try:
+        cursor.execute("select name from sqlite_master where type='table';")
+    except sqlite3.DatabaseError:
+        dbconn.close()
+        return False
+
+    tables = [row[0] for row in cursor.fetchall()]
+    valid = all(tab in tables for tab in zarr_tables)
+    if valid:
+        cursor.execute("select k from zarr_sqlitestore_metadata;")
+        mkeys = [row[0] for row in cursor.fetchall()]
+        valid = all(mkey in mkeys for mkey in metadata_keys)
+    dbconn.close()
+    return valid
 
 
 def _validate_key(key: str):
@@ -218,6 +276,13 @@ class SQLiteStore(Store):
             raise
 
         self._is_open = True
+        asyncio_atexit.register(self.at_exit)
+
+    async def at_exit(self, *args, **kws):
+        try:
+            await self._conn.close()
+        except RuntimeError:
+            pass
 
     @override
     def with_read_only(self, read_only: bool = False) -> Self:
@@ -353,14 +418,15 @@ class SQLiteStore(Store):
 
         version_str = metadata["sqlitestore_version"]
         try:
-            version = [int(n) for n in version_str.strip().split(".")]
+            version_words = version_str.strip().split(".")
         except ValueError:
             raise ValueError(f"Invalid sqlitestore_version string: '{version_str}'")
-        if len(version) != 2:
+        if len(version_words) != 2:
             raise ValueError(f"Invalid sqlitestore_version string: '{version_str}'")
-        if version[0] > 1:
+        if int(version_words[0]) > 1:
             raise ValueError(f"Unsupported sqlitestore_version: {version_str}")
 
+        # why are we checking this?
         incompat_flags = [
             f.strip()
             for f in metadata["incompatible_flags"].split(",")
