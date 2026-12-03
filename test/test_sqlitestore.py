@@ -7,8 +7,8 @@ import pytest
 from zarr.abc.store import OffsetByteRequest, RangeByteRequest, SuffixByteRequest
 from zarr.core.buffer import default_buffer_prototype
 
+from test.helpers import collect, make_buffer
 from zarr_sqlite import SQLiteStore
-from test.helpers import make_buffer, collect
 
 
 @pytest.mark.asyncio
@@ -31,6 +31,7 @@ async def test_reader_sees_writer_update_after_rollback(tmp_path):
     finally:
         reader.close()
         writer.close()
+
 
 # ---------------------------------------------------------------------------
 # Core get/set tests

@@ -10,6 +10,7 @@ import zarr
 
 from zarr_sqlite import SQLiteStore
 
+
 def random_array(shape, dtype=np.float64):
     return np.random.default_rng().random(shape, dtype)
 
