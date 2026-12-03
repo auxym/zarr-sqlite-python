@@ -152,8 +152,8 @@ def test_store_array_creates_file_and_persists(tmp_path):
         + 0.7 * np.cos(x / 47)
         + np.random.normal(size=len(i), scale=0.05)
     )
-    x.shape = (400, 200)
-    y.shape = (200, 400)
+    x = x.reshape(400, 200)
+    y = y.reshape(200, 400)
 
     group1.create_array(data=x, name="xdat")
     group1.create_array(data=y, name="ydat")
