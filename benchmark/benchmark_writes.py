@@ -2,9 +2,9 @@ import asyncio
 
 import numpy as np
 import pytest
+from zarr.core.buffer import default_buffer_prototype
 
 from zarr_sqlite import SQLiteStore
-from zarr.core.buffer import default_buffer_prototype
 
 BLOB_SIZES = [
     100 * 1024,

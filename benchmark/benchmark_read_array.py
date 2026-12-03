@@ -3,9 +3,10 @@
 import os
 import tempfile
 
-import pytest
 import numpy as np
+import pytest
 import zarr
+
 from zarr_sqlite import SQLiteStore
 
 

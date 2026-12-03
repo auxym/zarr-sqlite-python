@@ -5,10 +5,8 @@ from pathlib import Path
 import pytest
 from zarr.core.buffer import default_buffer_prototype
 
+from test.helpers import collect, get_as_bytes, make_buffer
 from zarr_sqlite import SQLiteStore
-
-from test.helpers import make_buffer, get_as_bytes, collect
-
 
 # ---------------------------------------------------------------------------
 # Equality tests
@@ -157,9 +155,7 @@ async def test_read_only_raises(tempstore):
 
 
 @pytest.mark.asyncio
-async def test_open_existing_valid_file_writable(
-    tempstore
-):
+async def test_open_existing_valid_file_writable(tempstore):
     """Opening an existing valid file in writable mode should not recreate schema.
 
     The _db_is_empty() check should skip schema creation when the database

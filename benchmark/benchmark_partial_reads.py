@@ -2,10 +2,10 @@ import asyncio
 
 import numpy as np
 import pytest
+from zarr.abc.store import RangeByteRequest
+from zarr.core.buffer import default_buffer_prototype
 
 from zarr_sqlite import SQLiteStore
-from zarr.core.buffer import default_buffer_prototype
-from zarr.abc.store import RangeByteRequest
 
 BLOB_SIZES = [
     100 * 1024,
@@ -34,7 +34,7 @@ def _generate_reads(blob_size, num_reads, seed=SEED + 1):
     rng = np.random.default_rng(seed)
     reads = []
     for _ in range(num_reads):
-        offset = int(rng.integers(0.5*blob_size, blob_size))
+        offset = int(rng.integers(0.5 * blob_size, blob_size))
         remaining = blob_size - offset
         log_size = rng.uniform(0, np.log(remaining))
         read_size = max(1, int(np.exp(log_size)))

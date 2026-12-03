@@ -3,11 +3,12 @@
 import os
 import sqlite3
 from contextlib import closing
-import pytest
-import numpy as np
-import zarr
-from zarr_sqlite import SQLiteStore
 
+import numpy as np
+import pytest
+import zarr
+
+from zarr_sqlite import SQLiteStore
 
 
 def random_array(shape, dtype=np.float64):
@@ -109,7 +110,7 @@ def test_group_listing_methods(tempstore):
     assert set(root.array_keys()) == set()
     assert set(root.group_keys()) == {"a", "b"}
 
-    assert set(k for k, _ in root.groups()) == {"a", "b"}
+    assert {k for k, _ in root.groups()} == {"a", "b"}
     assert all(isinstance(g, zarr.Group) for _, g in root.groups())
 
     a = root["a"]
@@ -117,17 +118,17 @@ def test_group_listing_methods(tempstore):
     assert set(a.array_keys()) == {"array_a"}
     assert set(a.group_keys()) == {"sub"}
     assert len(list(a.array_values())) == 1
-    assert set(k for k, _ in a.arrays()) == {"array_a"}
+    assert {k for k, _ in a.arrays()} == {"array_a"}
     assert all(isinstance(arr, zarr.Array) for arr in a.array_values())
 
     sub = a["sub"]
     assert set(sub.array_keys()) == {"array_b"}
     assert len(list(sub.array_values())) == 1
 
-    assert set(g.name for g in root.group_values()) == {"/a", "/b"}
+    assert {g.name for g in root.group_values()} == {"/a", "/b"}
     assert all(isinstance(g, zarr.Group) for g in root.group_values())
 
-    assert set(k for k, _ in root.groups()) == {"a", "b"}
+    assert {k for k, _ in root.groups()} == {"a", "b"}
     assert isinstance(root["a"], zarr.Group)
     assert isinstance(root["b"], zarr.Group)
     assert isinstance(root["a/array_a"], zarr.Array)
@@ -168,9 +169,7 @@ def test_store_array_creates_file_and_persists(tmp_path):
 def test_store_close_cleans_up_wal_files(tempstore):
     """Closing the store should checkpoint the WAL and remove sidecar files."""
     store = SQLiteStore(tempstore.database)
-    z = zarr.create_array(
-        store=store, shape=(100, 100), chunks=(10, 10), dtype="f4"
-    )
+    z = zarr.create_array(store=store, shape=(100, 100), chunks=(10, 10), dtype="f4")
     data = random_array((100, 100), dtype=np.float32)
     z[:, :] = data
     read_back = z[:]
