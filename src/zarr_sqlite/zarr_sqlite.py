@@ -52,13 +52,15 @@ def open(path: str|Path, mode=None) -> Group:
 def is_zarr_sqlite(db: str|Path) -> bool:
     """test if database file or open connection is a valid zarr_sqlite.SQLStore
 
-    a valid file has tables 'zarr' and 'zarr_sqlitestore_metadaata',
-    and the 'zarr_sqlitestore_metadata' table has keys
+    a valid file has tables 'zarr' and 'zarr_sqlitestore_metadata',
+    and the 'zarr_sqlitestore_metaata' table has keys
     'sqlitestore_version' and 'created_by'
     """
 
     zarr_tables = ("zarr", "zarr_sqlitestore_metadata")
-    metadata_keys = ("sqlitestore_version", "created_by")
+    metadata_keys = ("sqlitestore_version",
+                     "compatible_flags",
+                     "incompatible_flags")
     if isinstance(db, sqlite3.Connection):
         dbconn = db
     else:
@@ -274,8 +276,8 @@ class SQLiteStore(Store):
     async def at_exit(self, *args, **kws):
         try:
             await self._conn.close()
-        except:
-            print("could not close connection")
+        except RuntimeError:
+            pass
 
     @override
     def with_read_only(self, read_only: bool = False) -> Self:
@@ -294,12 +296,9 @@ class SQLiteStore(Store):
             "CREATE TABLE IF NOT EXISTS zarr("
             "k TEXT PRIMARY KEY NOT NULL, v BLOB NOT NULL)"
         )
-        appid_row = await self._conn.fetchone("PRAGMA application_id")
-        if appid_row is None:
-            await self._conn.execute(
-                f"PRAGMA application_id = {int(_SQLITESTORE_APPLICATION_ID)}"
-            )
-
+        await self._conn.execute(
+            f"PRAGMA application_id = {int(_SQLITESTORE_APPLICATION_ID)}"
+        )
         await self._conn.executemany(
             "INSERT OR IGNORE INTO zarr_sqlitestore_metadata(k, v) VALUES (?, ?)",
             [
@@ -558,12 +557,6 @@ class SQLiteStore(Store):
         async for row in self._conn.fetch_iter("SELECT k FROM zarr"):
             yield str(row[0])
 
-    def list_(self):
-        self._ensure_open()
-        out = []
-        for row in self._conn.fetch_iter("SELECT k FROM zarr"):
-            out.append(str(row[0]))
-        return out
 
     @override
     async def list_prefix(self, prefix: str) -> AsyncIterator[str]:
