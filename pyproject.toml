@@ -30,6 +30,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "asyncio_atexit",
     "mypy==2.3.0",
     "numpy>=2.3.2",
     "pdoc>=16.0.0",
