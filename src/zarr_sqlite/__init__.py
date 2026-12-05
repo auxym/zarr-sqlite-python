@@ -86,6 +86,6 @@ The `SQLiteStore` class implements the [zarr-python `Store` interface](https://z
 """
 
 from ._version import __version__
-from .zarr_sqlite import SQLiteStore
+from .zarr_sqlite import SQLiteStore, is_zarr_sqlite, open
 
-__all__ = ["SQLiteStore", "__version__"]
+__all__ = ["SQLiteStore", "__version__", "is_zarr_sqlite", "open"]
