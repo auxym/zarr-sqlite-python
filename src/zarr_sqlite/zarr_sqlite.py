@@ -280,8 +280,9 @@ class SQLiteStore(Store):
 
     async def at_exit(self, *args, **kws):
         try:
-            await self._conn.close()
-        except RuntimeError:
+            if self._conn is not None:
+                await self._conn.close()
+        except AttributeError, RuntimeError:
             pass
 
     @override
